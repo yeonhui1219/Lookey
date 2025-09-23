@@ -60,7 +60,9 @@ class ScanViewModel(
 
         // NAV-001 (길 안내)
         val navSummary: String? = null,
-        val navActions: List<String> = emptyList()
+        val navActions: List<String> = emptyList(),
+
+        val navBusy: Boolean = false        // GUIDE 버튼 처리 중 표시
     )
 
     private val _ui = MutableStateFlow(UiState())
@@ -81,8 +83,46 @@ class ScanViewModel(
                 capturing = false
             )
         }
-        if (mode == Mode.GUIDE) startGuideLoop() else stopGuideLoop()
+        // ❌ 자동 폴링 금지
+        // if (mode == Mode.GUIDE) startGuideLoop() else stopGuideLoop()
+        stopGuideLoop()
     }
+
+    // 버튼을 누를 때마다 한 장만 백엔드로 보내고, 그동안 라벨을 “길 안내 중”으로 바꿉니다.
+    fun navGuideOnce() {
+        viewModelScope.launch {
+            // 시작: busy = true
+            _ui.update { it.copy(navBusy = true) }
+            try {
+                val frame = frameProvider?.invoke()
+                if (frame == null) {
+                    speakKo("카메라 프레임을 가져올 수 없습니다.")
+                    return@launch
+                }
+
+                val resp = runCatching { repoNet.navGuide(cacheDir, frame) }
+                    .onFailure { e -> Log.e("ScanViewModel", "navGuideOnce 실패", e) }
+                    .getOrNull()
+
+                val uiMapped = resp?.toNavUi()
+
+                _ui.update {
+                    it.copy(
+                        navSummary = uiMapped?.summary,
+                        navActions = uiMapped?.actions ?: emptyList()
+                    )
+                }
+
+                uiMapped?.ttsHint?.let { hint ->
+                    if (hint.isNotBlank()) speakKo(hint)
+                }
+            } finally {
+                // 끝: busy = false
+                _ui.update { it.copy(navBusy = false) }
+            }
+        }
+    }
+
 
     // ----------------------------------------
     // NAV-001: 1초 폴링 루프 (새 스펙 data 매핑)
