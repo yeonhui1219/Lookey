@@ -26,6 +26,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.liveRegion
+import com.example.lookey.ui.theme.AppColors
 
 @Composable
 fun BannerMessage(
@@ -45,7 +46,7 @@ fun BannerMessage(
 
 
     Surface(
-        color = cs.secondary,            // ← 노랑(Back)
+        color = AppColors.Basic,           // 흰색 배경
         contentColor = cs.onSecondary,   // ← 검정
         shape = shape,
         tonalElevation = 0.dp,

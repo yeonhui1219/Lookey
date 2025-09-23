@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.liveRegion
+import com.example.lookey.ui.theme.AppColors
 
 
 @Composable
@@ -41,7 +42,7 @@ fun ConfirmModal(
     onNo: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val bg = MaterialTheme.colorScheme.secondary
+    val bg = AppColors.Basic          // 흰색 배경
     val fg = MaterialTheme.colorScheme.onSecondary
 
     // ⬇️ TalkBack 공지 + 포커스 이동
