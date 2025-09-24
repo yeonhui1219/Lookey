@@ -56,10 +56,6 @@ public class VisionAnalysisController {
                 throw new IllegalArgumentException("업로드된 파일이 비어있습니다.");
             }
 
-            // 파일 크기 제한 (10MB)
-            if (file.getSize() > 10 * 1024 * 1024) {
-                throw new IllegalArgumentException("파일 크기는 10MB를 초과할 수 없습니다.");
-            }
 
             // 이미지 파일 타입 검증
             String contentType = file.getContentType();
