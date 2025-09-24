@@ -55,6 +55,9 @@ def detect_and_classify(pil_img: Image.Image):
         x = x1
         y = _to_bottom_left_y(y1, h, H)  # 좌하단(0,0) 기준 변환
         en = labels[int(idx[j])]
+
+        print(f"[LOG] Detected {en}: YOLO conf={detc:.3f}, sim={sim:.3f}, final={final:.3f}")
+
         results.append({
             "name_en": en,
             "x": int(x), "y": int(y), "w": int(w), "h": int(h),
