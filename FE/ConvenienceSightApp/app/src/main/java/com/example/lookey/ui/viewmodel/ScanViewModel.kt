@@ -320,7 +320,7 @@ class ScanViewModel(
     fun onCartGuideConfirm() {
         val target = _ui.value.cartGuideTargetName ?: return
         println("=== onCartGuideConfirm called for product: $target ===")
-        speakKo("$target 을(를) 찾기 시작합니다. 카메라를 천천히 움직여 주세요.")
+        speakKo("$target 를 찾기 시작합니다. 카메라를 천천히 움직여 주세요.")
         _ui.update { it.copy(showCartGuideModal = false, guiding = true, guideDirection = null) }
         start006Loop(target)
     }
@@ -447,7 +447,7 @@ class ScanViewModel(
                         println("Product found! Info: $info")
 
                         // 찾았음 알림
-                        speakKo("${info?.name ?: targetName}을(를) 찾았습니다!")
+                        speakKo("${info?.name ?: targetName}를 찾았습니다!")
                         delay(500)
 
                         val det = DetectResult(
@@ -495,7 +495,7 @@ class ScanViewModel(
                             println("Found info in unknown case type, treating as RECOGNIZED")
                             // SINGLE_RECOGNIZED 로직 실행
                             val info = res.result.info
-                            speakKo("${info.name}을(를) 찾았습니다!")
+                            speakKo("${info.name}를 찾았습니다!")
                             delay(500)
 
                             val det = DetectResult(
@@ -523,7 +523,7 @@ class ScanViewModel(
                         }
 
                         if (attempt == 9) {
-                            speakKo("$targetName 을(를) 찾을 수 없습니다. 다시 시도해주세요.")
+                            speakKo("$targetName 를 찾을 수 없습니다. 다시 시도해주세요.")
                         } else if (attempt % 3 == 2) {
                             speakKo("계속 찾고 있습니다.")
                         }
