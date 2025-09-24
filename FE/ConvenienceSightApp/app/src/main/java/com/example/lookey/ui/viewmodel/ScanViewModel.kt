@@ -165,13 +165,17 @@ class ScanViewModel(
         _ui.update { it.copy(navSummary = null, navActions = emptyList()) }
     }
 
+
     /** NAV 응답 → UI용 요약/액션/음성 힌트 매핑 */
     private data class NavUi(val summary: String?, val actions: List<String>, val ttsHint: String?)
 
     private fun VisionAnalyzeResponse.toNavUi(): NavUi? {
         val d = data ?: return NavUi(null, emptyList(), null)
 
-        // 이동 가능 방향
+        // 이동 가능 여부
+        val hasMove = d.directions.left || d.directions.front || d.directions.right
+
+        // 이동 가능 요약(텍스트 UI 용 — 음성과는 별개)
         val goList = buildList {
             if (d.directions.left) add("왼쪽")
             if (d.directions.front) add("정면")
@@ -192,34 +196,55 @@ class ScanViewModel(
         val peopleMsg = tri("사람 감지", d.people.left, d.people.front, d.people.right)
         val obsMsg    = tri("장애물", d.obstacles.left, d.obstacles.front, d.obstacles.right)
 
+        // 카테고리 한글 매핑
+        val categoryKo: String? = when (d.category?.lowercase()) {
+            null, "", "unknown" -> null        // 안내 X
+            "snack", "snacks" -> "과자"         // ← 요구사항
+            "beverage", "beverages", "drink", "drinks" -> "음료"
+            else -> d.category                  // 이미 한글일 가능성
+        }
+
+        // 액션(화면용)
         val actions = buildList {
             if (d.directions.left) add("왼쪽으로 이동")
             if (d.directions.front) add("앞으로 이동")
             if (d.directions.right) add("오른쪽으로 이동")
             if (d.counter) add("계산대 방향")
-            if (!d.category.isNullOrBlank()) add("현재 구역: ${d.category}")
+            if (categoryKo != null) add("현재 구역: $categoryKo")
             if (peopleMsg != null) add(peopleMsg)
             if (obsMsg != null) add(obsMsg)
         }
 
+        // 주의 음성
         val caution = when {
             d.people.front || d.obstacles.front -> "정면 주의"
             else -> null
         }
-        val goTts = when {
-            d.directions.front -> "앞으로 이동 가능합니다"
-            d.directions.right -> "오른쪽으로 이동 가능합니다"
-            d.directions.left  -> "왼쪽으로 이동 가능합니다"
-            else               -> "이동 가능한 방향이 없습니다"
-        }
-        val categoryTts = if (!d.category.isNullOrBlank() && d.category != "unknown") {
-            "현재 구역은 ${d.category}입니다"
+
+        // 이동 음성(이동 불가면 무음)
+        val goTtsSafe: String? = if (hasMove) {
+            when {
+                d.directions.front -> "앞으로 이동 가능합니다"
+                d.directions.right -> "오른쪽으로 이동 가능합니다"
+                d.directions.left  -> "왼쪽으로 이동 가능합니다"
+                else -> null
+            }
         } else null
 
-        val tts = listOfNotNull(caution, goTts, categoryTts).joinToString(". ")
+        // 카테고리 음성(unknown/null이면 무음)
+        val categoryTts = categoryKo?.let { "현재 구역은 ${it}입니다" }
 
-        val summary = listOfNotNull(goSummary, if (d.counter) "계산대 감지" else null).joinToString(" | ")
-        return NavUi(summary = summary, actions = actions, ttsHint = tts)
+        // 최종 TTS: 비어있으면 null로 처리해서 speakKo 호출 안 되게
+        val tts = listOfNotNull(caution, goTtsSafe, categoryTts)
+            .joinToString(". ")
+            .ifBlank { null }
+
+        val summary = buildList {
+            add(goSummary)
+            if (d.counter) add("계산대 감지")
+        }.joinToString(" | ")
+
+        return NavUi(summary = summary, actions = emptyList(), ttsHint = tts)
     }
 
     // ----------------------------------------
