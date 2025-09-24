@@ -249,38 +249,42 @@ class ScanViewModel(
 
             val res = runCatching { repoNet.productShelfSearch(cacheDir, frame) }.getOrNull()
 
-            // UI 연출: 광각 → 일반 복귀
             delay(3000)
             _ui.update { it.copy(capturing = false, scanning = false) }
 
-            res?.let {
-                val matched = it.result.matchedNames.orEmpty()
-                val count = it.result.count ?: 0
+            if (res != null) {
+                val matched = res.result.matchedNames.orEmpty()
+                val count = res.result.count ?: 0
                 val next = matched.firstOrNull()
 
-                // 디버깅용 로그 추가
-                println("PRODUCT-005 Response: count=$count, matched=${matched.size}, names=$matched")
-
                 val bannerText = when {
-                    count == 0 -> "상품을 찾을 수 없습니다. 카메라를 상품에 가까이 대주세요."
+                    count == 0        -> "상품을 찾을 수 없습니다. 카메라를 상품에 가까이 대주세요."
                     matched.isEmpty() -> "인식된 상품이 장바구니에 없습니다."
-                    else -> "상품 ${matched.size}개를 찾았습니다."
+                    else              -> "상품 ${matched.size}개를 찾았습니다."
                 }
 
                 _ui.update { s ->
                     s.copy(
                         banner = ResultFormatter.Banner(
-                            type = if (count > 0) ResultFormatter.Banner.Type.SUCCESS else ResultFormatter.Banner.Type.INFO,
-                            text = bannerText
+                            type  = if (count > 0) ResultFormatter.Banner.Type.SUCCESS else ResultFormatter.Banner.Type.INFO,
+                            text  = bannerText
                         ),
-                        cartGuideQueue = matched,
+                        cartGuideQueue      = matched,
                         cartGuideTargetName = next,
-                        showCartGuideModal = (next != null)
+                        showCartGuideModal  = (next != null)
                     )
                 }
-            } ?: run {
+
+                speakKo(bannerText)
+
+                viewModelScope.launch {
+                    delay(2500)
+                    _ui.update { it.copy(banner = null) }
+                }
+            } else {
                 println("PRODUCT-005 failed or null response")
             }
+
         }
     }
 
@@ -587,10 +591,6 @@ class ScanViewModel(
     fun debugShowCartGuideModalSample(name: String = "코카콜라 제로 500ml") {
         _ui.update { it.copy(cartGuideTargetName = name, showCartGuideModal = true) }
     }
-
-
-
-
 
 
 
