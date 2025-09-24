@@ -26,10 +26,6 @@ import kotlinx.coroutines.channels.Channel
 class ScanViewModel(
 
 
-
-
-
-
     private val speak: (String) -> Unit = {},
     private val cart: CartPort? = null,
     private val repoNet: Repository = Repository(),
@@ -37,9 +33,6 @@ class ScanViewModel(
     /** 현재 화면 프레임 공급자(PreviewView.bitmap 등). 없으면 006은 스텁 */
     private val frameProvider: (() -> Bitmap?)? = null
 ) : ViewModel() {
-
-
-
 
     // ===== TTS Queue =====
     // 채널 아이템: 텍스트 또는 순수 대기
@@ -53,6 +46,8 @@ class ScanViewModel(
     }
 
     // 워커
+    // ScanViewModel.kt
+
     private fun startTtsWorker() {
         ttsWorker?.cancel()
         ttsWorker = viewModelScope.launch {
@@ -60,31 +55,45 @@ class ScanViewModel(
             while (isActive) {
                 val item = ttsQueue.receive()
 
-                // 순수 대기 처리
                 if (item.text == null && item.pauseMs > 0L) {
                     delay(item.pauseMs)
                     continue
                 }
 
-                val normalized = normalizeTtsKo(item.text.orEmpty()).trim()
+                var normalized = normalizeTtsKo(item.text.orEmpty()).trim()
                 if (normalized.isBlank() || normalized == lastText) continue
 
-                speak(normalized)  // 여기서는 normalize 이미 적용했으므로 speakKo 말고 speak()
+                // 👇 끝절 클리핑 방지: 문장 경계 보정
+                normalized = ensureTerminalPause(normalized)
+
+                speak(normalized)   // speakKo 대신: 이미 normalize 됨
                 lastText = normalized
 
                 val ms = estimateTtsDurationMs(normalized)
-                ttsCooldownUntilMs = SystemClock.elapsedRealtime() + ms + 200L
-                delay(ms)          // 끝나기 전 다음 문장 안 들어오도록 직렬화
+                ttsCooldownUntilMs = SystemClock.elapsedRealtime() + ms + 250L
+                delay(ms)
             }
         }
     }
+
     private fun estimateTtsDurationMs(text: String): Long {
-        // 한글 기준 대충 80~95ms/글자 + 여유
-        val perChar = 85L
-        val base = 400L
+        val perChar = 110L   // ↑ 넉넉하게
+        val base = 700L
         val ms = base + text.length * perChar
-        return ms.coerceIn(600L, 6000L) // 너무 짧거나 긴 경우 클램프
+        return ms.coerceIn(1200L, 8000L)  // 최소 1.2초 보장
     }
+
+
+    // 문장 끝 강제 휴지 유틸
+    private fun ensureTerminalPause(s: String): String {
+        // 이미 문장부호(.,!?,… )로 끝나면 제로폭 공간만 추가
+        val zeroWidth = "\u200B"  // 발음되지 않음
+        return if (s.endsWith(".") || s.endsWith("!") || s.endsWith("?") || s.endsWith("…"))
+            s + zeroWidth
+        else
+            s + "." + zeroWidth
+    }
+
 
     /** 외부에서 호출하는 유일한 말하기 진입점 */
     private fun sayKo(text: String) {
@@ -217,7 +226,7 @@ class ScanViewModel(
 
                     val hint = ui?.ttsHint
                     if (!hint.isNullOrBlank() && hint != lastNavHint) {
-                        speakKo(hint)          // 👈 교정 적용
+                        sayKo(hint)          // 👈 교정 적용
                         lastNavHint = hint
                     }
 
@@ -520,7 +529,7 @@ class ScanViewModel(
                         println("Product found! Info: $info")
 
                         // 찾았음 알림
-                        sayKo("${info?.name ?: targetName}를 찾았습니다!")
+                        sayKo("상품을 찾았습니다!")
                         delay(500)
 
                         val det = DetectResult(
@@ -574,7 +583,7 @@ class ScanViewModel(
                             println("Found info in unknown case type, treating as RECOGNIZED")
                             // SINGLE_RECOGNIZED 로직 실행
                             val info = res.result.info
-                            sayKo("${info.name}를 찾았습니다!")
+                            sayKo("상품을 찾았습니다!")
                             delay(500)
 
                             val det = DetectResult(
