@@ -150,25 +150,37 @@ class Repository {
     }
 
     // AI-001:
+//    suspend fun navGuide(cacheDir: File, bitmap: Bitmap): VisionAnalyzeResponse? {
+//        // Bitmap → File
+//        val file = File(cacheDir, "nav_image.jpg").apply {
+//            outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 50, it) }
+//        }
+//
+//        // 📌 파일 크기 확인 (추가 부분)
+//        val fileSizeInKB = file.length() / 1024
+//        val fileSizeInMB = fileSizeInKB / 1024
+//
+//
+//        // File → MultipartBody.Part
+//        val requestFile = file.asRequestBody("image/jpeg".toMediaTypeOrNull())
+//        val body = MultipartBody.Part.createFormData("file", file.name, requestFile)
+//
+//        // Retrofit 호출
+//        val response = NoAuthRetrofitClient.apiService.navGuideMultipart(body)
+//        return response.body()
+//    }
+
+    // Repository.kt
+
     suspend fun navGuide(cacheDir: File, bitmap: Bitmap): VisionAnalyzeResponse? {
-        // Bitmap → File
-        val file = File(cacheDir, "nav_image.jpg").apply {
-            outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 50, it) }
-        }
+        // ✅ 1280×720 + 용량 제한 적용 + 필드명 "file"
+        val part = buildNavFilePart(cacheDir, bitmap)
 
-        // 📌 파일 크기 확인 (추가 부분)
-        val fileSizeInKB = file.length() / 1024
-        val fileSizeInMB = fileSizeInKB / 1024
-
-
-        // File → MultipartBody.Part
-        val requestFile = file.asRequestBody("image/jpeg".toMediaTypeOrNull())
-        val body = MultipartBody.Part.createFormData("file", file.name, requestFile)
-
-        // Retrofit 호출
-        val response = NoAuthRetrofitClient.apiService.navGuideMultipart(body)
+        // 인증 필요 없으면 NoAuth 그대로, 필요하면 RetrofitClient.apiService로 바꾸세요.
+        val response = NoAuthRetrofitClient.apiService.navGuideMultipart(part)
         return response.body()
     }
+
 
 
 
