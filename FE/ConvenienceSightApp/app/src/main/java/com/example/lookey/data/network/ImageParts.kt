@@ -16,6 +16,7 @@ private val TEXT = "text/plain".toMediaType()
 // === 공통 타깃 해상도 (신규 사양) ===
 private const val TARGET_W = 1280
 private const val TARGET_H = 720
+private const val NAV_JPEG_QUALITY = 100
 
 // --------- 공통 Bitmap → JPEG 저장 헬퍼 ---------
 
@@ -105,18 +106,17 @@ fun Bitmap.toBase64Jpeg(width: Int, height: Int, quality: Int): String {
 
 
 
-// 이미 있는 상수/함수들은 그대로 두고, 아래만 추가
+
 fun buildNavFilePart(cacheDir: File, bmp: Bitmap): MultipartBody.Part {
-    val f = bmp.toJpegUnderSize(
+    // ✅ 정확히 1280×720, 품질 100으로 저장
+    val f = bmp.toJpegExact(
         tmpDir = cacheDir,
         name = "nav_image",
-        width = TARGET_W,   // 1280
-        height = TARGET_H,  // 720
-        startQuality = 85,
-        minQuality  = 60,
-        maxBytes    = 4_000_000
+        width = TARGET_W,           // 1280
+        height = TARGET_H,          // 720
+        quality = NAV_JPEG_QUALITY  // 100
     )
-    // 🔴 필드명은 "file"
+    // 필드명은 "file" (ApiService.navGuideMultipart와 매칭)
     return MultipartBody.Part.createFormData("file", f.name, f.asRequestBody(JPEG))
 }
 
