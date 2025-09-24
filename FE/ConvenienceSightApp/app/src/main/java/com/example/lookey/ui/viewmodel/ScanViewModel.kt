@@ -283,33 +283,38 @@ class ScanViewModel(
                 val next = matched.firstOrNull()
 
                 val bannerText = when {
-                    count == 0        -> "상품을 찾을 수 없습니다. 카메라를 상품에 가까이 대주세요."
+                    count == 0 -> "상품을 찾을 수 없습니다. 카메라를 상품에 가까이 대주세요."
                     matched.isEmpty() -> "인식된 상품이 장바구니에 없습니다."
-                    else              -> "상품 ${matched.size}개를 찾았습니다."
+                    else -> "상품 ${matched.size}개를 찾았습니다."
                 }
 
+                // ❗ 모달은 나중에 띄우기 위해 일단 false
                 _ui.update { s ->
                     s.copy(
                         banner = ResultFormatter.Banner(
-                            type  = if (count > 0) ResultFormatter.Banner.Type.SUCCESS else ResultFormatter.Banner.Type.INFO,
-                            text  = bannerText
+                            type = if (count > 0) ResultFormatter.Banner.Type.SUCCESS else ResultFormatter.Banner.Type.INFO,
+                            text = bannerText
                         ),
-                        cartGuideQueue      = matched,
+                        cartGuideQueue = matched,
                         cartGuideTargetName = next,
-                        showCartGuideModal  = (next != null)
+                        showCartGuideModal = false    // ✨ 바로 띄우지 않음
                     )
                 }
 
                 speakKo(bannerText)
 
                 viewModelScope.launch {
+                    // 배너 노출 시간
                     delay(2500)
+                    // 배너를 내리고
                     _ui.update { it.copy(banner = null) }
+                    // 아주 살짝 숨 고르고 모달 오픈 (배너와 겹침 방지)
+                    delay(150)
+                    _ui.update { it.copy(showCartGuideModal = (next != null)) } // ✨ 여기서 모달 오픈
                 }
             } else {
                 println("PRODUCT-005 failed or null response")
             }
-
         }
     }
 
@@ -565,14 +570,24 @@ class ScanViewModel(
         }
         val rest = q.drop(1)
         val next = rest.firstOrNull()
-        _ui.update {
-            it.copy(
-                cartGuideQueue = rest,
-                cartGuideTargetName = next,
-                showCartGuideModal = (next != null)
-            )
+
+        // ✨ 상세정보 배너(또는 직전 배너)가 보일 시간을 주고 다음 모달 오픈
+        viewModelScope.launch {
+            // 배너가 떠 있을 법한 시간을 보장 (start006Loop에서 배너를 바로 세팅하므로 동일 2.5초 사용)
+            delay(2500)
+            // 혹시 남아있다면 내리고
+            _ui.update { it.copy(banner = null) }
+            // 다음 타겟으로 모달 오픈
+            _ui.update {
+                it.copy(
+                    cartGuideQueue = rest,
+                    cartGuideTargetName = next,
+                    showCartGuideModal = (next != null)
+                )
+            }
         }
     }
+
 
 
 
