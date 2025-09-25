@@ -24,8 +24,6 @@ import kotlinx.coroutines.channels.Channel
 
 
 class ScanViewModel(
-
-
     private val speak: (String) -> Unit = {},
     private val cart: CartPort? = null,
     private val repoNet: Repository = Repository(),

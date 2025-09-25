@@ -254,35 +254,35 @@ private fun PointerInputChange.consumePositionCompat() {
         this.consumeAllChanges()
     }
 }
-
-@Composable
-private fun DebugPanel(
-    onShowBanner: () -> Unit,
-    onShowModal: () -> Unit
-) {
-    var offset by remember { mutableStateOf(Offset.Zero) }
-
-    Surface(
-        color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.28f),
-        contentColor = MaterialTheme.colorScheme.onSecondary,
-        shape = MaterialTheme.shapes.medium,
-        tonalElevation = 0.dp,
-        modifier = Modifier
-            .offset { IntOffset(offset.x.roundToInt(), offset.y.roundToInt()) }
-            .pointerInput(Unit) {
-                detectDragGestures(
-                    onDrag = { change, dragAmount ->
-                        change.consumePositionCompat()
-                        offset += dragAmount
-                    }
-                )
-            }
-    ) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-            Text("DEBUG", style = MaterialTheme.typography.labelSmall)
-            Spacer(Modifier.height(4.dp))
-            TextButton(onClick = onShowBanner) { Text("배너 샘플") }
-            TextButton(onClick = onShowModal) { Text("모달 샘플") }
-        }
-    }
-}
+//
+//@Composable
+//private fun DebugPanel(
+//    onShowBanner: () -> Unit,
+//    onShowModal: () -> Unit
+//) {
+//    var offset by remember { mutableStateOf(Offset.Zero) }
+//
+//    Surface(
+//        color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.28f),
+//        contentColor = MaterialTheme.colorScheme.onSecondary,
+//        shape = MaterialTheme.shapes.medium,
+//        tonalElevation = 0.dp,
+//        modifier = Modifier
+//            .offset { IntOffset(offset.x.roundToInt(), offset.y.roundToInt()) }
+//            .pointerInput(Unit) {
+//                detectDragGestures(
+//                    onDrag = { change, dragAmount ->
+//                        change.consumePositionCompat()
+//                        offset += dragAmount
+//                    }
+//                )
+//            }
+//    ) {
+//        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+//            Text("DEBUG", style = MaterialTheme.typography.labelSmall)
+//            Spacer(Modifier.height(4.dp))
+//            TextButton(onClick = onShowBanner) { Text("배너 샘플") }
+//            TextButton(onClick = onShowModal) { Text("모달 샘플") }
+//        }
+//    }
+//}
