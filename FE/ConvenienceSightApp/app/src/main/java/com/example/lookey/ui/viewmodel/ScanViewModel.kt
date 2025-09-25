@@ -20,6 +20,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
+import kotlinx.coroutines.channels.Channel
+
 
 class ScanViewModel(
     private val speak: (String) -> Unit = {},
@@ -29,6 +31,79 @@ class ScanViewModel(
     /** 현재 화면 프레임 공급자(PreviewView.bitmap 등). 없으면 006은 스텁 */
     private val frameProvider: (() -> Bitmap?)? = null
 ) : ViewModel() {
+
+    // ===== TTS Queue =====
+    // 채널 아이템: 텍스트 또는 순수 대기
+    private data class TtsItem(val text: String? = null, val pauseMs: Long = 0L)
+
+    private val ttsQueue = Channel<TtsItem>(Channel.UNLIMITED)
+    private var ttsWorker: Job? = null
+
+    init {
+        startTtsWorker()
+    }
+
+    // 워커
+    // ScanViewModel.kt
+
+    private fun startTtsWorker() {
+        ttsWorker?.cancel()
+        ttsWorker = viewModelScope.launch {
+            var lastText: String? = null
+            while (isActive) {
+                val item = ttsQueue.receive()
+
+                if (item.text == null && item.pauseMs > 0L) {
+                    delay(item.pauseMs)
+                    continue
+                }
+
+                var normalized = normalizeTtsKo(item.text.orEmpty()).trim()
+                if (normalized.isBlank() || normalized == lastText) continue
+
+                // 👇 끝절 클리핑 방지: 문장 경계 보정
+                normalized = ensureTerminalPause(normalized)
+
+                speak(normalized)   // speakKo 대신: 이미 normalize 됨
+                lastText = normalized
+
+                val ms = estimateTtsDurationMs(normalized)
+                ttsCooldownUntilMs = SystemClock.elapsedRealtime() + ms + 250L
+                delay(ms)
+            }
+        }
+    }
+
+    private fun estimateTtsDurationMs(text: String): Long {
+        val perChar = 110L   // ↑ 넉넉하게
+        val base = 700L
+        val ms = base + text.length * perChar
+        return ms.coerceIn(1200L, 8000L)  // 최소 1.2초 보장
+    }
+
+
+    // 문장 끝 강제 휴지 유틸
+    private fun ensureTerminalPause(s: String): String {
+        // 이미 문장부호(.,!?,… )로 끝나면 제로폭 공간만 추가
+        val zeroWidth = "\u200B"  // 발음되지 않음
+        return if (s.endsWith(".") || s.endsWith("!") || s.endsWith("?") || s.endsWith("…"))
+            s + zeroWidth
+        else
+            s + "." + zeroWidth
+    }
+
+
+    /** 외부에서 호출하는 유일한 말하기 진입점 */
+    private fun sayKo(text: String) {
+        viewModelScope.launch { ttsQueue.send(TtsItem(text = text)) }
+    }
+    private fun sayPause(ms: Long) {
+        viewModelScope.launch { ttsQueue.send(TtsItem(text = null, pauseMs = ms)) }
+    }
+
+
+
+
 
     enum class Mode { SCAN, GUIDE }
 
@@ -96,7 +171,7 @@ class ScanViewModel(
             try {
                 val frame = frameProvider?.invoke()
                 if (frame == null) {
-                    speakKo("카메라 프레임을 가져올 수 없습니다.")
+                    sayKo("카메라 프레임을 가져올 수 없습니다.")
                     return@launch
                 }
 
@@ -114,7 +189,7 @@ class ScanViewModel(
                 }
 
                 uiMapped?.ttsHint?.let { hint ->
-                    if (hint.isNotBlank()) speakKo(hint)
+                    if (hint.isNotBlank()) sayKo(hint)
                 }
             } finally {
                 // 끝: busy = false
@@ -130,7 +205,7 @@ class ScanViewModel(
     private fun startGuideLoop() {
         if (guideJob?.isActive == true) return
         guideJob = viewModelScope.launch {
-            speakKo("길 안내를 시작합니다. 카메라를 천천히 움직여 주세요.")
+            sayKo("길 안내를 시작합니다. 카메라를 천천히 움직여 주세요.")
             while (isActive && _ui.value.mode == Mode.GUIDE) {
                 val frame = frameProvider?.invoke()
                 if (frame != null) {
@@ -149,7 +224,7 @@ class ScanViewModel(
 
                     val hint = ui?.ttsHint
                     if (!hint.isNullOrBlank() && hint != lastNavHint) {
-                        speakKo(hint)          // 👈 교정 적용
+                        sayKo(hint)          // 👈 교정 적용
                         lastNavHint = hint
                     }
 
@@ -283,33 +358,38 @@ class ScanViewModel(
                 val next = matched.firstOrNull()
 
                 val bannerText = when {
-                    count == 0        -> "상품을 찾을 수 없습니다. 카메라를 상품에 가까이 대주세요."
+                    count == 0 -> "상품을 찾을 수 없습니다. 카메라를 상품에 가까이 대주세요."
                     matched.isEmpty() -> "인식된 상품이 장바구니에 없습니다."
-                    else              -> "상품 ${matched.size}개를 찾았습니다."
+                    else -> "상품 ${matched.size}개를 찾았습니다."
                 }
 
+                // ❗ 모달은 나중에 띄우기 위해 일단 false
                 _ui.update { s ->
                     s.copy(
                         banner = ResultFormatter.Banner(
-                            type  = if (count > 0) ResultFormatter.Banner.Type.SUCCESS else ResultFormatter.Banner.Type.INFO,
-                            text  = bannerText
+                            type = if (count > 0) ResultFormatter.Banner.Type.SUCCESS else ResultFormatter.Banner.Type.INFO,
+                            text = bannerText
                         ),
-                        cartGuideQueue      = matched,
+                        cartGuideQueue = matched,
                         cartGuideTargetName = next,
-                        showCartGuideModal  = (next != null)
+                        showCartGuideModal = false    // ✨ 바로 띄우지 않음
                     )
                 }
 
-                speakKo(bannerText)
+                sayKo(bannerText)
 
                 viewModelScope.launch {
+                    // 배너 노출 시간
                     delay(2500)
+                    // 배너를 내리고
                     _ui.update { it.copy(banner = null) }
+                    // 아주 살짝 숨 고르고 모달 오픈 (배너와 겹침 방지)
+                    delay(150)
+                    _ui.update { it.copy(showCartGuideModal = (next != null)) } // ✨ 여기서 모달 오픈
                 }
             } else {
                 println("PRODUCT-005 failed or null response")
             }
-
         }
     }
 
@@ -320,7 +400,7 @@ class ScanViewModel(
     fun onCartGuideConfirm() {
         val target = _ui.value.cartGuideTargetName ?: return
         println("=== onCartGuideConfirm called for product: $target ===")
-        speakKo("$target 을(를) 찾기 시작합니다. 카메라를 천천히 움직여 주세요.")
+        sayKo("$target 를 찾기 시작합니다. 카메라를 천천히 움직여 주세요.")
         _ui.update { it.copy(showCartGuideModal = false, guiding = true, guideDirection = null) }
         start006Loop(target)
     }
@@ -407,7 +487,7 @@ class ScanViewModel(
                             "가운데", "중간" -> {
                                 // 가운데인 경우 특별 처리 - 가까이 가라고 안내
                                 println("CENTER detected - speaking special message")
-                                speakKo("상품이 정면에 있습니다. 가까이 가주세요")
+                                sayKo("상품이 정면에 있습니다. 가까이 가주세요.")
                                 ttsCooldownUntilMs = SystemClock.elapsedRealtime() + 2000L
                                 delay(1500)
                                 null // 추가 메시지 없음
@@ -428,7 +508,7 @@ class ScanViewModel(
 
                         if (!directionMessage.isNullOrEmpty()) {
                             val message = "${directionMessage}로 이동하세요"
-                            speakKo(message)
+                            sayKo(message)
 //                            speak(normalizeTtsKo(message))
 //                            println("!!! SPEAKING DIRECTION: '$message'")
 //                            val speakResult = speak(message)
@@ -447,7 +527,7 @@ class ScanViewModel(
                         println("Product found! Info: $info")
 
                         // 찾았음 알림
-                        speakKo("${info?.name ?: targetName}을(를) 찾았습니다!")
+                        sayKo("상품을 찾았습니다!")
                         delay(500)
 
                         val det = DetectResult(
@@ -472,12 +552,18 @@ class ScanViewModel(
                         ).joinToString(". ")
 
                         // 상세 안내 fullMessage
-                        if (fullMessage.isNotEmpty()) {
-                            speakKo(fullMessage)
-                        }
+//                        if (fullMessage.isNotEmpty()) {
+//                            speakKo(fullMessage)
+//                        }
 
                         val banner = ResultFormatter.toBanner(det)
                         _ui.update { it.copy(banner = banner, guiding = false, guideDirection = null) }
+
+                        viewModelScope.launch {
+                            delay(700)                 // 앞의 fullMessage TTS와 겹치지 않게 살짝 텀
+                            speakBannerSlow(banner.text)
+                        }
+
                         cart?.remove(CartLine(name = det.name))
                         proceedToNextCartTarget()
 
@@ -495,7 +581,7 @@ class ScanViewModel(
                             println("Found info in unknown case type, treating as RECOGNIZED")
                             // SINGLE_RECOGNIZED 로직 실행
                             val info = res.result.info
-                            speakKo("${info.name}을(를) 찾았습니다!")
+                            sayKo("상품을 찾았습니다!")
                             delay(500)
 
                             val det = DetectResult(
@@ -513,19 +599,25 @@ class ScanViewModel(
                             val allergyText = if (info.allergy == true) "알레르기 주의 상품입니다" else ""
 
                             val fullMessage = listOfNotNull(priceText, eventText, allergyText).joinToString(". ")
-                            if (fullMessage.isNotEmpty()) speakKo(fullMessage)
+//                            if (fullMessage.isNotEmpty()) speakKo(fullMessage)
 
                             val banner = ResultFormatter.toBanner(det)
                             _ui.update { it.copy(banner = banner, guiding = false, guideDirection = null) }
+
+                            viewModelScope.launch {
+                                delay(700)
+                                speakBannerSlow(banner.text)
+                            }
+
                             cart?.remove(CartLine(name = det.name))
                             proceedToNextCartTarget()
                             return@launch
                         }
 
                         if (attempt == 9) {
-                            speakKo("$targetName 을(를) 찾을 수 없습니다. 다시 시도해주세요.")
+                            sayKo("$targetName 를 찾을 수 없습니다. 다시 시도해주세요.")
                         } else if (attempt % 3 == 2) {
-                            speakKo("계속 찾고 있습니다.")
+                            sayKo("계속 찾고 있습니다.")
                         }
                         delay(1000)
                     }
@@ -541,7 +633,7 @@ class ScanViewModel(
         viewModelScope.launch {
             val dir = DirectionBucket.values().random()
             _ui.update { it.copy(guideDirection = dir) }
-            speakKo("$targetName 이(가) ${dir.label}에 있습니다.")
+            sayKo("$targetName 이(가) ${dir.label}에 있습니다.")
             delay(500)
             val info = DetectResult(
                 id = targetName, name = targetName,
@@ -553,9 +645,30 @@ class ScanViewModel(
             _ui.update { it.copy(banner = ResultFormatter.toBanner(info), guiding = false, guideDirection = null) }
             cart?.remove(CartLine(name = info.name))
             proceedToNextCartTarget()
-            speak(ResultFormatter.toVoice(info).text)
+            sayKo(ResultFormatter.toVoice(info).text)
         }
     }
+
+
+    /** 배너를 조각내어 천천히 읽기: 더미/문장 합성 없이, 파트별 순차 enqueue */
+    private fun speakBannerSlow(text: String, pauseMs: Long = 350L) {
+        val chunks = text.split("|").map { it.trim() }.filter { it.isNotEmpty() }
+        if (chunks.isEmpty()) return
+
+        // 1) 첫 파트 (예: "제주감귤 200ML") → 교정만 적용
+        val first = normalizeTtsKo(chunks.first())
+        sayKo(first)
+
+        // 2) 나머지 파트는 짧게 쉬고 그대로 읽기 (예: "2200원")
+        chunks.drop(1).forEach { part ->
+            sayPause(pauseMs)                    // ❗ 더미 텍스트 대신 '진짜 대기'
+            sayKo(normalizeTtsKo(part))
+        }
+    }
+
+
+
+
 
     private fun proceedToNextCartTarget() {
         val q = _ui.value.cartGuideQueue
@@ -565,14 +678,24 @@ class ScanViewModel(
         }
         val rest = q.drop(1)
         val next = rest.firstOrNull()
-        _ui.update {
-            it.copy(
-                cartGuideQueue = rest,
-                cartGuideTargetName = next,
-                showCartGuideModal = (next != null)
-            )
+
+        // ✨ 상세정보 배너(또는 직전 배너)가 보일 시간을 주고 다음 모달 오픈
+        viewModelScope.launch {
+            // 배너가 떠 있을 법한 시간을 보장 (start006Loop에서 배너를 바로 세팅하므로 동일 2.5초 사용)
+            delay(2500)
+            // 혹시 남아있다면 내리고
+            _ui.update { it.copy(banner = null) }
+            // 다음 타겟으로 모달 오픈
+            _ui.update {
+                it.copy(
+                    cartGuideQueue = rest,
+                    cartGuideTargetName = next,
+                    showCartGuideModal = (next != null)
+                )
+            }
         }
     }
+
 
 
 
